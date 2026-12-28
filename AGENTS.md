@@ -1,52 +1,97 @@
-# AGENTS.md - PlaneAge Project Memory
+# AGENTS.md: PlaneAge project guide
 
-## 1. Project Identity & Goal
-PlaneAge is a lightweight aviation tool. It calculates aircraft age by joining real-time flight data with a local FAA registration database.
-- **Goal:** Resolve `Flight #` -> `Tail #` -> `Mfr Year` -> `User Output`.
+## 1. Purpose
+PlaneAge tells people how old their plane is from a flight number and date.
 
-## 2. Tech Stack (Strict)
-- **Runtime:** Node.js (CommonJS / `require`).
-- **Web:** Express.js (Single `server.js`).
-- **Frontend:** Vanilla HTML5/JS/CSS in `/public`. No build steps.
-- **Data:** FAA `master.csv` (Streamed, not read, as the file is incredibly large).
+Most people look while they're booking, weeks before an airline assigns a plane. Tail numbers mostly appear in the last hour before departure. So the app has two answers:
 
-## 3. Integration Logic: AeroDataBox API
-- **Endpoint:** `GET https://aerodatabox.p.rapidapi.com/flights/number/{flightNumber}/{date}`
-- **Parameter Formatting:** - `flightNumber`: Strip spaces (e.g., "DL 47" -> "DL47").
-    - `date`: Ensure `YYYY-MM-DD` format.
-- **Mapping Path:** - The API returns an **array** of flight objects. 
-    - Target: `response[0].aircraft.registration`.
-- **N-Number Normalization (CRITICAL):**
-    - API returns: `N12345`.
-    - FAA CSV contains: `12345` (no 'N' prefix).
-    - Search the FAA file and return year.
+- **Assigned plane:** the exact age, when the flight has a tail number.
+- **Booking estimate:** a likely age range, when it doesn't. It uses the scheduled model and past flights.
 
-## 4. Data Schema: Local FAA `master.csv`
-- **Path:** `./data/master.csv`
-- **Aircraft Reference:** `./data/acftref.csv`
+An estimate must always look like an estimate. Show the range, the flights it's based on, and the period they cover.
 
-## 5. Implementation Rules
-1. **Zero-RAM Lookup:** Use `readline` to stop reading the CSV the moment a match is found.
-2. **Error States:** - If flight isn't found: "Flight details currently unavailable."
-    - If tail number isn't in FAA local cache: "Aircraft specs not in local registry."
-3. **UI:** Results must be "Glanceable." Big numbers, high contrast.
+## 2. Stack
+- Node.js with CommonJS (`require`) and Express.
+- Plain HTML, CSS and JavaScript in `public/`. There is no build step and no framework.
+- No database. Data is files, stored locally in `data/` or in Cloud Storage in production.
+- Add a dependency only when the standard library can't reasonably do the job.
 
-## 6. Accessibility (Lightweight Target)
-PlaneAge is a simple app; meet basic accessibility essentials without over-engineering:
-- **Keyboard:** All controls usable with keyboard only; visible focus state.
-- **Forms:** Every input has a programmatic label (`<label for>` or `aria-label`).
-- **Updates:** Results/errors are announced for screen readers (e.g., `role="status"` / `aria-live`).
-- **Contrast:** Keep text high-contrast (aim for WCAG AA contrast where practical).
+## 3. Code layout
+| Path | Contents |
+|---|---|
+| `server.js` | HTTP only: routes, validation, headers, rate limits, messages |
+| `lib/lookup.js` | Turns a flight number and date into a list of legs |
+| `lib/estimate.js` | Age ranges from past flights. Pure functions, no I/O |
+| `lib/aircraft-types.js` | Maps FAA and AeroDataBox model names to one label |
+| `lib/registry.js` | FAA registry lookups by N-number |
+| `lib/aerodatabox.js` | AeroDataBox client and quota protection |
+| `lib/storage.js` | Reads data from disk or Cloud Storage |
+| `lib/csv.js`, `lib/config.js` | CSV parsing and environment settings |
+| `scripts/refresh.js` | Runs both data refreshes |
 
-## 7. Data Automation: FAA Weekly Refresh
-- **Source URL:** `https://registry.faa.gov/database/ReleasableAircraft.zip`
-- **Process (scripts/refresh-faa.js):**
-    1. Download ZIP to `/data/temp.zip`.
-    2. Extract `MASTER.txt` and `ACFTREF.txt` from the ZIP.
-    3. Perform an "Atomic Swap":
-        - Rename current `master.csv` to `master.old`.
-        - Rename extracted `MASTER.txt` to `master.csv`.
-        - Delete `master.old` and `temp.zip` upon success.
-        - Repeat for `ACFTREF.txt`.
-- **Dependencies:** Use `adm-zip` for extraction and native `https` for downloads to stay minimalist.
-- **Execution:** Triggered via `npm run refresh` (mapped to `node scripts/refresh-faa.js`).
+Read environment variables in `lib/config.js` and nowhere else.
+
+## 4. Data sources
+### AeroDataBox (live, metered)
+- Always pass `dateLocalRole=Departure`. Without it the API also returns flights *arriving* that day, which gives the wrong plane for overnight flights.
+- One flight number can cover several legs. Return them all and let the user choose.
+- Scheduled models are often available months ahead. Names can be broad ("Boeing 737"), and `lib/aircraft-types.js` handles that.
+- Requests are limited each month. A lookup makes one flight call and at most one or two extra calls. Extra calls must use `getOptional`, which stops them when the quota runs low.
+- Check the plan's storage terms before saving any AeroDataBox data. Extra calls are kept in memory for 12 hours and never written to disk.
+
+### FAA registry (weekly)
+- Source: `https://registry.faa.gov/database/ReleasableAircraft.zip`, saved as `data/master.csv` and `data/acftref.csv`.
+- N-numbers have no leading `N` in the file. Use `toNNumber`.
+- Some airline planes have no build year. AeroDataBox fills the gap for assigned planes. The history builder skips them.
+- `master.csv` is about 200 MB. Stream it with `findRowsByKey` and never load it whole. Look up several aircraft in one pass.
+
+### BTS on-time records (monthly)
+- Source: the Marketing Carrier files at `https://transtats.bts.gov/PREZIP/`. They list the tail number of every US domestic flight by the airlines that report, about two months late.
+- `scripts/refresh-history.js` turns the latest three months into one small file per airline, such as `data/history/DL.json`. The web service loads one airline at a time and may keep it in memory.
+- International flights and foreign airlines aren't included.
+
+## 5. Estimate rules
+Airlines swap planes often, so the schedule alone isn't enough. In December 2026, AS326 used a different model from the schedule on 5 of 7 flights in a week.
+
+1. Find the planes that flew this flight number and route in the past week. Use the government records, about two months old, only when that's empty.
+2. Give the scheduled model half the weight. The models those planes used share the other half.
+3. For each model, use past flights on this route when there are at least 20. Otherwise use all of the airline's flights with that model.
+4. With no scheduled model and no recent planes, use the route with any model.
+5. If none of that works, use the past week's planes when there are at least four. Otherwise show the scheduled model and say there isn't enough data.
+
+If AeroDataBox can't find a future flight, use the routes that flight number flew in the latest month of records, and tell the user.
+
+A range covers the middle 80% of past flights. When the flight uses several models and the range is wider than 8 years, list each likely model with its own range and how often it flew. The MAX 7, 8 and 9 count as one model in that list.
+
+When this logic changes, test it against flights whose planes are now known. On December 28, 2026, a sample of 23 flights that got a list had the right plane in it 22 times, and the plane's age was inside its range 20 times.
+
+## 6. Refreshes
+- `npm run refresh` updates the FAA data, then the flight history. In production, a Cloud Run job runs it every Monday at 02:00 UTC.
+- New FAA files are checked before they replace good ones. Keep that order.
+- The refresh must fail with a non-zero exit code when a source is missing, too small or changes format. Never publish partial data.
+
+## 7. Interface
+- The age is the biggest thing on the screen and readable at a glance.
+- Start every result with the flight: route, flight number, date and time. People check several flights in a row.
+- A single age range comes with a chart of the ages behind it. Skip the chart for planes from the past week, which are too few to plot.
+- Don't use red, yellow or green for age. An older plane isn't an unsafe one.
+- Show details only when the data has them. Hide empty rows.
+- Everything works by keyboard, with a visible focus state.
+- Every input has a label. Results and errors are announced to screen readers.
+- Text meets WCAG AA contrast.
+- Check changes at phone width.
+
+## 8. Writing
+This applies to interface text, errors, docs, comments and commit messages. Run new text through the `humanizer` and `unslop` skills when they're available.
+
+- Say what happened and what to do next, in everyday words.
+- Use a number, name or date where a vague claim would go.
+- Avoid em dashes, "not X but Y" contrasts, groups of three added for rhythm, and closing lines that repeat the point.
+- Skip sales words and filler such as "seamless", "robust", "simply" and "powerful".
+- Comments explain why something is done. Leave out comments that restate the code.
+
+## 9. Working on the code
+- Run `npm test` before finishing. Tests must not call outside services.
+- Keep functions small, and delete code that's no longer used.
+- Never commit `.env` or downloaded data.
+- Don't deploy or change cloud resources unless asked.

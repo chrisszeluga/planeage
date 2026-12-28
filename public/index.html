@@ -6,7 +6,7 @@
     <title>PlaneAge – Aircraft Age Lookup</title>
     <meta
       name="description"
-      content="Look up an aircraft’s age from a flight number and date using live flight data and the FAA registry."
+      content="See how old your plane is from a flight number and date. If no plane is assigned yet, get the likely age range."
     />
     <link rel="canonical" href="__CANONICAL__" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
@@ -22,7 +22,7 @@
     <meta property="og:title" content="PlaneAge – Aircraft Age Lookup" />
     <meta
       property="og:description"
-      content="Look up an aircraft’s age from a flight number and date using live flight data and the FAA registry."
+      content="See how old your plane is from a flight number and date. If no plane is assigned yet, get the likely age range."
     />
     <meta property="og:url" content="__CANONICAL__" />
 
@@ -30,7 +30,7 @@
     <meta name="twitter:title" content="PlaneAge – Aircraft Age Lookup" />
     <meta
       name="twitter:description"
-      content="Look up an aircraft’s age from a flight number and date using live flight data and the FAA registry."
+      content="See how old your plane is from a flight number and date. If no plane is assigned yet, get the likely age range."
     />
     
     <script nonce="__CSP_NONCE__" type="application/ld+json">
@@ -39,12 +39,12 @@
         "@type": "WebApplication",
         "name": "PlaneAge",
         "url": "__CANONICAL__",
-        "description": "Look up an aircraft’s age from a flight number and date using live flight data and the FAA registry.",
+        "description": "See how old your plane is from a flight number and date. If no plane is assigned yet, get the likely age range.",
         "applicationCategory": "UtilityApplication",
         "operatingSystem": "All"
       }
     </script>
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__" />
   </head>
   <body>
     <header class="header">
@@ -60,9 +60,9 @@
     </header>
 
     <main class="main" id="main">
-      <section class="view" id="viewSearch">
+      <section class="view view--search" id="viewSearch">
         <h1 class="title">Aircraft Age Lookup</h1>
-        <p class="subtitle">Enter your flight details to see how old your plane is.</p>
+        <p class="subtitle">See how old your plane is, or how old it will probably be if you’re still booking.</p>
 
         <form class="card" id="form">
           <div class="row">
@@ -100,48 +100,58 @@
       </section>
 
       <section class="view view--result" id="viewResult" aria-labelledby="resultHeading" hidden>
-        <h2 class="resultLabel" id="resultHeading" tabindex="-1">Aircraft Age</h2>
+        <div class="legs" id="legs" role="group" aria-label="Choose your flight" hidden></div>
+
+        <div class="trip">
+          <div class="trip__route" id="tripRoute">
+            <p class="trip__stop">
+              <span class="trip__code" id="fromCode"></span>
+              <span class="trip__city" id="fromCity"></span>
+            </p>
+            <svg class="trip__plane" viewBox="0 0 24 24" role="img" aria-label="to">
+              <path
+                d="M21 16V14L13 9V3.5C13 2.67 12.33 2 11.5 2C10.67 2 10 2.67 10 3.5V9L2 14V16L10 13.5V19L8 20.5V22L11.5 21L15 22V20.5L13 19V13.5L21 16Z"
+                fill="currentColor"
+              />
+            </svg>
+            <p class="trip__stop">
+              <span class="trip__code" id="toCode"></span>
+              <span class="trip__city" id="toCity"></span>
+            </p>
+          </div>
+          <p class="trip__when" id="tripWhen"></p>
+        </div>
+
+        <h2 class="resultLabel" id="resultHeading" tabindex="-1">Aircraft age</h2>
         <p class="sr-only" id="resultStatus" role="status" aria-live="polite"></p>
 
-        <div class="flaps" aria-label="Aircraft age in years">
-          <div class="flaps__digits" id="flaps" aria-hidden="true">
-            <div class="flap" id="flap0" hidden>
-              <div class="flap__inner"><span class="flap__text" id="flap0Text">0</span></div>
-              <div class="flap__line"></div>
-            </div>
-            <div class="flap" id="flap1">
-              <div class="flap__inner"><span class="flap__text" id="flap1Text">0</span></div>
-              <div class="flap__line"></div>
-            </div>
-            <div class="flap" id="flap2">
-              <div class="flap__inner"><span class="flap__text" id="flap2Text">0</span></div>
-              <div class="flap__line"></div>
-            </div>
-          </div>
-          <span class="flaps__unit">years</span>
+        <div class="flaps" id="flaps" aria-hidden="true"></div>
+
+        <div class="card card--details" id="options" hidden>
+          <ul class="list" id="optionsList"></ul>
+          <p class="source" id="optionsSource"></p>
         </div>
 
-        <div class="condition">
-          <span class="condition__dot" id="conditionDot" aria-hidden="true"></span>
-          <span class="condition__text" id="conditionText">—</span>
-        </div>
+        <p class="ageNote" id="ageNote"></p>
 
-        <div class="card card--details">
-          <div class="detail">
-            <span class="detail__k">Aircraft</span>
-            <span class="detail__v" id="aircraftType">—</span>
+        <section class="card card--details" id="history" aria-labelledby="historyTitle" hidden>
+          <h3 class="card__title" id="historyTitle">Plane ages on past flights</h3>
+          <p class="card__lead" id="underTen"></p>
+          <div class="chart" id="chart" role="group" tabindex="0">
+            <p class="chart__tip" id="chartTip" role="status" hidden></p>
+            <div class="chart__bars" id="chartBars" aria-hidden="true"></div>
+            <div class="chart__axis" id="chartAxis" aria-hidden="true"></div>
+            <p class="chart__unit" aria-hidden="true">Years old</p>
           </div>
-          <div class="divider" aria-hidden="true"></div>
-          <div class="detail">
-            <span class="detail__k">Built</span>
-            <span class="detail__v" id="mfrYear">—</span>
-          </div>
-          <div class="divider" aria-hidden="true"></div>
-          <div class="detail">
-            <span class="detail__k">Registration</span>
-            <span class="detail__v" id="tail">—</span>
-          </div>
-        </div>
+          <p class="source" id="historySource"></p>
+        </section>
+
+        <dl class="card card--details" id="details"></dl>
+
+        <section class="card card--details" id="recent" aria-labelledby="recentTitle" hidden>
+          <h3 class="card__title" id="recentTitle"></h3>
+          <ul class="list" id="recentList"></ul>
+        </section>
 
         <button class="reset" id="reset" type="button">Check another flight</button>
       </section>
@@ -149,6 +159,6 @@
 
     <footer class="footer">For reference only. Not for operational use.</footer>
 
-    <script src="/app.js"></script>
+    <script src="/app.js?v=__ASSET_VERSION__"></script>
   </body>
 </html>

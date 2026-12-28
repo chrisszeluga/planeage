@@ -1,109 +1,312 @@
-const test = require('node:test');
-const assert = require('assert/strict');
+const { test, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
 const path = require('path');
 
+const { splitCsvLine } = require('../lib/csv');
+const { localSource } = require('../lib/storage');
+const { findAircraft, toNNumber } = require('../lib/registry');
+const { typeFromFaaModel, typeFromApiModel, isSameType } = require('../lib/aircraft-types');
+const { estimateAge, summarize } = require('../lib/estimate');
+const { ageOnDate, lookupFlight, uniqueLegs } = require('../lib/lookup');
 const {
-  normalizeFlightNumber,
-  normalizeDate,
-  normalizeNNumberFromRegistration,
-  extractRegistrationFromFlightResponse,
-  findAircraftInMasterCsv,
-  findAircraftInAcftRef,
-  resolveAircraftSpecsByNNumber,
-  fetchTailNumber,
-  getPublicBypassResult,
-} = require('../server');
+  buildHistory,
+  createCollector,
+  fullTail,
+  previousMonths,
+} = require('../scripts/refresh-history');
+const { app, isRealDate } = require('../server');
 
-test('normalization', () => {
-  assert.equal(normalizeFlightNumber('DL 47'), 'DL47');
-  assert.equal(normalizeFlightNumber('dl 47'), 'DL47');
-  assert.equal(normalizeDate('2025-01-02'), '2025-01-02');
-  assert.equal(normalizeDate('01/02/2025'), null);
-  assert.equal(normalizeNNumberFromRegistration('N123AB'), '123AB');
+const fixture = (name) => localSource(path.join(__dirname, 'fixtures', name));
+const sources = {
+  master: fixture('master.real.header.csv'),
+  acftref: fixture('acftref.sample.csv'),
+};
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
 });
 
-test('codeshare array handling uses first result', () => {
-  const data = [
-    { aircraft: { reg: 'FIRST' } },
-    { aircraft: { reg: 'SECOND' } },
+// Answers AeroDataBox calls from `routes`: [url fragment, body or null for no match].
+function mockAeroDataBox(routes) {
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    const route = routes.find(([fragment]) => String(url).includes(fragment));
+    const body = route ? route[1] : null;
+    return new Response(body && JSON.stringify(body), { status: body ? 200 : 204 });
+  };
+  return calls;
+}
+
+function apiFlight({ from = 'AMS', to = 'JFK', departs = '2026-12-29 08:55+01:00', ...rest }) {
+  const side = (iata) => ({ airport: { iata, countryCode: 'NL' } });
+  const utc = departs.slice(0, 16) + 'Z';
+  return {
+    number: 'ZZ 47',
+    airline: { iata: 'ZZ', name: 'Test Air' },
+    departure: { ...side(from), scheduledTime: { local: departs, utc } },
+    arrival: side(to),
+    ...rest,
+  };
+}
+
+test('CSV lines keep quoted commas and quotes', () => {
+  assert.deepEqual(splitCsvLine('a,"b, c","d ""e""",'), ['a', 'b, c', 'd "e"', '']);
+});
+
+test('N-numbers lose the prefix and foreign registrations are rejected', () => {
+  assert.equal(toNNumber('N123AB'), '123AB');
+  assert.equal(toNNumber('n-8996q'), '8996Q');
+  assert.equal(toNNumber('G-XWBA'), null);
+  assert.equal(toNNumber('9V-SMF'), null);
+});
+
+test('registry lookup finds several aircraft in one pass and skips unknown ones', async () => {
+  const found = await findAircraft(['123AB', '100', 'NOPE'], sources);
+  assert.deepEqual(found.get('123AB'), { year: 2015, type: 'Boeing 737-800' });
+  assert.equal(found.get('100').year, 1998);
+  assert.equal(found.size, 2);
+});
+
+test('FAA and AeroDataBox model names map to the same type', () => {
+  const pairs = [
+    ['737-8H4', 'Boeing 737-800'],
+    ['737-8', 'Boeing 737 MAX 8'],
+    ['737-9GPER', 'Boeing 737-900'],
+    ['A321-271NX', 'Airbus A321 NEO'],
+    ['A330-941', 'Airbus A330-900 NEO'],
+    ['CL-600-2D24', 'Canadair CRJ 900'],
+    ['CL-600-2C10', 'Canadair reg jet 700'],
+    ['CL-600-2B19', 'Bombardier CRJ200'],
+    ['ERJ 170-200 LR', 'Embraer 175'],
+    ['EMB-145LR', 'Embraer RJ145'],
+    ['BD-500-1A11', 'Airbus A220-300'],
+    ['717-200', 'Boeing 717-200'],
   ];
-  assert.equal(extractRegistrationFromFlightResponse(data), 'FIRST');
+  for (const [faa, api] of pairs) {
+    assert.equal(typeFromFaaModel(faa), typeFromApiModel(api).label, `${faa} / ${api}`);
+  }
 });
 
-test('CSV lookup finds by N-number (trimmed)', async () => {
-  const csvPath = path.join(__dirname, 'fixtures', 'master.real.header.csv');
-  const r1 = await findAircraftInMasterCsv('123AB', csvPath);
-  assert.equal(r1.year, '2015');
-  assert.equal(r1.mfrMdlCode, '0001234');
-
-  const r2 = await findAircraftInMasterCsv('100', csvPath);
-  assert.equal(r2.year, '1998');
-  assert.equal(r2.mfrMdlCode, '0009999');
-  assert.equal(r2.kitManufacturer, 'KITCO');
-  assert.equal(r2.kitModel, 'MODEL-X');
+test('broad model names match every variant in the family', () => {
+  const broad = typeFromApiModel('Boeing 737');
+  assert.ok(isSameType(broad, 'Boeing 737 MAX 8'));
+  assert.ok(isSameType(broad, 'Boeing 737-700'));
+  assert.ok(!isSameType(broad, 'Boeing 757-200'));
+  assert.ok(!isSameType(typeFromApiModel('Boeing 737-800'), 'Boeing 737 MAX 8'));
 });
 
-test('CSV lookup reads kit fields from MASTER', async () => {
-  const csvPath = path.join(__dirname, 'fixtures', 'master.real.header.csv');
-  const r = await findAircraftInMasterCsv('100', csvPath);
-  assert.equal(r.year, '1998');
-  assert.equal(r.kitManufacturer, 'KITCO');
-  assert.equal(r.kitModel, 'MODEL-X');
-});
-
-test('ACFTREF lookup returns aircraft type text', async () => {
-  const csvPath = path.join(__dirname, 'fixtures', 'acftref.sample.csv');
-  const r = await findAircraftInAcftRef('0001234', csvPath);
-  assert.equal(r.manufacturer, 'BOEING');
-  assert.equal(r.model, '737-800');
-  assert.equal(r.typeAcft, '4');
-});
-
-test('Resolve specs joins MASTER -> ACFTREF when MANUFACTURER/MODEL missing', async () => {
-  const masterPath = path.join(__dirname, 'fixtures', 'master.real.header.csv');
-  const acftRefPath = path.join(__dirname, 'fixtures', 'acftref.sample.csv');
-  const r = await resolveAircraftSpecsByNNumber('123AB', { masterPath, acftRefPath });
-  assert.equal(r.year, '2015');
-  assert.equal(r.manufacturer, 'BOEING');
-  assert.equal(r.model, '737-800');
-  assert.equal(r.aircraftType, 'BOEING 737-800');
-});
-
-test('fetchTailNumber reads response[0].aircraft.reg', async () => {
-  const fetchImpl = async () => ({
-    ok: true,
-    json: async () => [{ aircraft: { reg: 'N12345' } }],
+test('age uses the flight date and ignores build dates that disagree with the FAA', () => {
+  const date = '2026-12-29';
+  assert.deepEqual(ageOnDate({ year: 2019, builtOn: '2019-07-02', date }), { years: 7, months: 5 });
+  assert.deepEqual(ageOnDate({ year: 2001, builtOn: '2019-07-02', date }), {
+    years: 25,
+    months: null,
   });
-  const result = await fetchTailNumber({
-    flightNumber: 'DL47',
-    date: '2025-01-02',
-    apiKey: 'test',
-    fetchImpl,
-    timeoutMs: 50,
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.registration, 'N12345');
+  assert.equal(ageOnDate({ year: null, builtOn: null, date }), null);
 });
 
-test('fetchTailNumber ok=true but reg missing returns registration=null', async () => {
-  const fetchImpl = async () => ({
-    ok: true,
-    json: async () => [{ aircraft: {} }],
+test('summary covers the middle 80% of flights', () => {
+  const counts = new Map([
+    [2026, 5],
+    [2020, 45],
+    [2010, 45],
+    [1996, 5],
+  ]);
+  assert.deepEqual(summarize(counts, 2026), {
+    low: 6,
+    high: 16,
+    typical: 6,
+    underTenPercent: 50,
+    ages: [
+      [0, 5],
+      [6, 45],
+      [16, 45],
+      [30, 5],
+    ],
   });
-  const result = await fetchTailNumber({
-    flightNumber: 'DL47',
-    date: '2025-01-02',
-    apiKey: 'test',
-    fetchImpl,
-    timeoutMs: 50,
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.registration, null);
 });
 
-test('public bypass returns star wars demo aircraft', () => {
-  const demo = getPublicBypassResult('TT111', '2025-01-01');
-  assert.ok(demo);
-  assert.equal(demo.age, 10);
-  assert.ok(String(demo.model).toLowerCase().includes('x-wing'));
+const history = {
+  months: ['2026-08', '2026-10'],
+  tails: [['N1', 2016, 'Boeing 737-800']],
+  types: { 'Boeing 737-800': { 2010: 500 }, 'Boeing 737 MAX 8': { 2022: 900 } },
+  routes: { 'ATL-LGA': { 'Boeing 737-800': { 2016: 30 }, 'Boeing 737 MAX 8': { 2023: 3 } } },
+  flights: {},
+};
+const estimate = (model, extra) =>
+  estimateAge({
+    history,
+    route: 'ATL-LGA',
+    scheduledType: typeFromApiModel(model),
+    recent: [],
+    flightYear: 2026,
+    ...extra,
+  });
+
+test('estimate prefers the route, then the airline, and gives up without data', () => {
+  assert.equal(estimate('Boeing 737-800').basis.scope, 'route');
+  assert.equal(estimate('Boeing 737-800').typical, 10);
+  assert.equal(estimate('Boeing 737 MAX 8').basis.scope, 'airline');
+  assert.equal(estimate('Boeing 737 MAX 8').typical, 4);
+  assert.equal(estimate('Boeing 747-8'), null);
+  assert.equal(estimate('Boeing 747-8', { history: null }), null);
+});
+
+test('recent flights with other models widen the estimate', () => {
+  const flew = (type) => ({ registration: 'N1', year: 2020, type });
+  const agree = estimate('Boeing 737-800', { recent: [flew('Boeing 737-800')] });
+  assert.deepEqual([agree.low, agree.high, agree.basis.models], [10, 10, 'one']);
+  assert.deepEqual(agree.schedule, { matched: 1, flights: 1 });
+
+  const mixed = estimate('Boeing 737-800', {
+    recent: [flew('Boeing 737 MAX 8'), flew('Boeing 737-800')],
+  });
+  assert.deepEqual([mixed.low, mixed.high, mixed.basis.models], [4, 10, 'several']);
+  assert.deepEqual(mixed.schedule, { matched: 1, flights: 2 });
+});
+
+test('flights that switch models list each likely plane', () => {
+  const old = {
+    ...history,
+    routes: {},
+    types: {
+      'Boeing 737-800': { 2006: 50 },
+      'Boeing 737-900': { 2016: 50 },
+      'Boeing 737 MAX 8': { 2025: 50 },
+      'Boeing 737 MAX 9': { 2023: 50 },
+    },
+  };
+  const recent = ['737 MAX 8', '737 MAX 9', '737-800'].map((type) => ({
+    year: 2020,
+    type: `Boeing ${type}`,
+  }));
+  assert.deepEqual(estimate('Boeing 737-900', { history: old, recent }).likelyModels, [
+    { label: 'Boeing 737 MAX', flown: 2, scheduled: false, low: 1, high: 3 },
+    { label: 'Boeing 737-800', flown: 1, scheduled: false, low: 20, high: 20 },
+    { label: 'Boeing 737-900', flown: 0, scheduled: true, low: 10, high: 10 },
+  ]);
+  assert.equal(estimate('Boeing 737-800', { recent: recent.slice(2) }).likelyModels, null);
+});
+
+test('a common airline model does not drown out one flown on this route', () => {
+  const mixed = {
+    ...history,
+    routes: { 'ATL-LGA': { 'Boeing 737 MAX 9': { 2021: 20 } } },
+    types: { 'Boeing 737 MAX 8': { 2025: 5000 }, 'Boeing 737-800': { 2006: 50 } },
+  };
+  const recent = ['737 MAX 8', '737 MAX 9'].map((type) => ({ year: 2021, type: `Boeing ${type}` }));
+  const [max] = estimate('Boeing 737-800', { history: mixed, recent }).likelyModels;
+  assert.deepEqual([max.label, max.low, max.high], ['Boeing 737 MAX', 1, 5]);
+});
+
+test('estimate falls back to recent planes when there are enough of them', () => {
+  const recent = [2018, 2019, 2020, 2021].map((year, i) => ({ registration: `N${i}`, year }));
+  assert.equal(estimate('Airbus A330', { recent }).basis.scope, 'recent');
+  assert.equal(estimate('Airbus A330', { recent: recent.slice(1) }), null);
+});
+
+test('history builder counts flights by build year and lists the latest planes', () => {
+  const { airlines, add } = createCollector();
+  const base = { airline: 'DL', number: '0047', from: 'ATL', to: 'LGA' };
+  add({ ...base, tail: 'N1', date: '2026-10-01' });
+  add({ ...base, tail: 'N1', date: '2026-10-03' });
+  add({ ...base, tail: 'N2', date: '2026-10-02' });
+  add({ ...base, tail: 'N3', date: '2026-10-04' });
+  const planes = new Map([
+    ['N1', { year: 2016, type: 'Airbus A321' }],
+    ['N2', { year: 2020, type: 'Airbus A321' }],
+    ['N3', { year: null, type: 'Airbus A321' }],
+  ]);
+  const built = buildHistory(airlines.get('DL'), planes, ['2026-10']);
+  assert.deepEqual(built.routes['ATL-LGA'], { 'Airbus A321': { 2016: 2, 2020: 1 } });
+  assert.deepEqual(built.flights['47 ATL-LGA'], [
+    [0, '2026-10-03'],
+    [1, '2026-10-02'],
+  ]);
+  assert.deepEqual(built.tails, [
+    ['N1', 2016, 'Airbus A321'],
+    ['N2', 2020, 'Airbus A321'],
+  ]);
+});
+
+test('history months walk back across the new year', () => {
+  assert.deepEqual(previousMonths(2, new Date('2027-01-15')), [
+    { year: 2026, month: 12 },
+    { year: 2026, month: 11 },
+  ]);
+});
+
+test('tails reported without the N get it back', () => {
+  assert.equal(fullTail('815NV'), 'N815NV');
+  assert.equal(fullTail('N815NV'), 'N815NV');
+});
+
+test('duplicate departures collapse to the entry with a tail number', () => {
+  const legs = uniqueLegs([
+    apiFlight({ from: 'JFK', to: 'BOS', departs: '2026-12-29 15:00+00:00' }),
+    apiFlight({}),
+    apiFlight({ aircraft: { reg: 'G-XWBA' } }),
+  ]);
+  assert.equal(legs.length, 2);
+  assert.equal(legs[0].aircraft.reg, 'G-XWBA');
+});
+
+test('assigned foreign aircraft get their age from AeroDataBox', async () => {
+  const calls = mockAeroDataBox([
+    ['/flights/number/', [apiFlight({ aircraft: { reg: 'G-XWBA', model: 'Airbus A350-1000' } })]],
+    [
+      '/aircrafts/reg/',
+      { firstFlightDate: '2019-07-02', deliveryDate: '2019-07-27', numSeats: 331 },
+    ],
+  ]);
+  const [leg] = await lookupFlight('ZZ47', '2026-12-29');
+  assert.deepEqual(leg.plane.age, { years: 7, months: 5 });
+  assert.equal(leg.plane.type, 'Airbus A350-1000');
+  assert.equal(leg.plane.seats, 331);
+  assert.equal(leg.estimate, null);
+  assert.ok(calls[0].includes('dateLocalRole=Departure'));
+});
+
+test('unassigned flights without history keep the scheduled model', async () => {
+  mockAeroDataBox([['/flights/number/', [apiFlight({ aircraft: { model: 'Airbus A350-900' } })]]]);
+  const [leg] = await lookupFlight('ZZ47', '2027-06-15');
+  assert.equal(leg.plane, null);
+  assert.equal(leg.estimate, null);
+  assert.equal(leg.scheduledType, 'Airbus A350-900');
+});
+
+test('an AeroDataBox failure is reported when there is no history to use', async () => {
+  globalThis.fetch = async () => new Response('', { status: 500 });
+  await assert.rejects(lookupFlight('ZZ47', '2027-06-15', '2026-12-28'), /HTTP 500/);
+});
+
+test('past flights that cannot be found return no legs', async () => {
+  mockAeroDataBox([]);
+  assert.deepEqual(await lookupFlight('DL323', '2026-01-10', '2026-12-28'), []);
+});
+
+test('calendar dates are validated', () => {
+  assert.ok(isRealDate('2028-02-29'));
+  assert.ok(!isRealDate('2026-02-31'));
+  assert.ok(!isRealDate('2026-13-01'));
+});
+
+test('HTTP endpoint serves the demo flight and rejects bad input', async (t) => {
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const post = async (body) => {
+    const response = await realFetch(`http://localhost:${server.address().port}/check-flight`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, data: await response.json() };
+  };
+
+  const demo = await post({ flightNumber: 'tt 111', date: '2025-01-01' });
+  assert.equal(demo.data.legs[0].plane.age.years, 10);
+  assert.equal((await post({ flightNumber: 'DL', date: '2025-01-01' })).status, 400);
+  assert.equal((await post({ flightNumber: 'DL47', date: '2026-02-31' })).status, 400);
 });

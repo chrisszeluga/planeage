@@ -2,14 +2,13 @@
   --bg: #fafafa;
   --fg: #1a1a1a;
   --muted: #6b7280;
-  --muted2: #9ca3af;
+  --muted2: #6b7280;
   --border: rgba(0, 0, 0, 0.06);
   --card: #ffffff;
   --accent: #ea580c;
-  --accentHover: #c2410c;
-  --good: #22c55e;
-  --warn: #eab308;
-  --bad: #ef4444;
+  --accentText: #c2410c;
+  --accentHover: #9a3412;
+  --quietBar: #b4b9c2;
 }
 
 * {
@@ -72,15 +71,18 @@ body {
 .main {
   min-height: calc(100vh - 132px);
   display: flex;
-  align-items: center;
   justify-content: center;
-  padding: 40px 24px;
+  padding: 32px 20px 40px;
 }
 
 .view {
   width: 100%;
   max-width: 420px;
   animation: fadeIn 0.35s ease-out;
+}
+
+.view--search {
+  margin-block: auto;
 }
 
 .view--result {
@@ -169,7 +171,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 14px 20px;
   border: none;
   border-radius: 10px;
-  background: var(--accent);
+  background: var(--accentText);
   color: #ffffff;
   font-size: 15px;
   font-weight: 700;
@@ -213,26 +215,122 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   letter-spacing: 1px;
 }
 
+/* Focus moves here for screen readers. It isn't a control, so it needs no ring. */
+.resultLabel:focus {
+  outline: none;
+}
+
+.legs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.leg {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.leg[aria-pressed='true'] {
+  border-color: var(--accentText);
+  color: var(--accentText);
+}
+
+.leg__time {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .flaps {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: baseline;
-  margin-bottom: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
 .flaps__digits {
   display: inline-flex;
   gap: 6px;
-  grid-column: 2;
-  justify-self: center;
 }
 
-.flaps__unit {
+.flaps__word {
   color: var(--muted2);
   font-weight: 700;
-  grid-column: 3;
-  justify-self: start;
-  margin-left: 10px;
+}
+
+.flaps--range .flap {
+  width: 56px;
+  height: 80px;
+}
+
+.flaps--range .flap__text {
+  font-size: 44px;
+}
+
+.trip {
+  margin-bottom: 28px;
+}
+
+.trip__route {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 16px;
+}
+
+.trip__stop {
+  margin: 0;
+}
+
+.trip__code {
+  display: block;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+
+.trip__city {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.trip__plane {
+  width: 22px;
+  height: 22px;
+  margin-top: 5px;
+  color: var(--accent);
+  transform: rotate(90deg);
+}
+
+.trip__when {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ageNote {
+  margin: 0 0 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .flap {
@@ -276,37 +374,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   animation: flip 120ms ease-in-out;
 }
 
-.condition {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: #f3f4f6;
-  padding: 8px 16px;
-  border-radius: 999px;
-  margin: 0 auto 22px;
-}
-
-.condition__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--muted2);
-}
-
-.condition__text {
-  font-size: 13px;
-  font-weight: 700;
-  color: #4b5563;
-}
-
 .card--details {
   border-radius: 14px;
   padding: 16px 20px;
   margin-bottom: 14px;
 }
 
+.detail + .detail {
+  border-top: 1px solid #f3f4f6;
+}
+
 .detail {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
   padding: 12px 0;
@@ -327,9 +407,166 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   word-break: break-word;
 }
 
-.divider {
-  height: 1px;
-  background: #f3f4f6;
+.detail__k,
+.detail__v {
+  margin: 0;
+}
+
+.detail__note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.card__title {
+  margin: 4px 0;
+  font-size: 15px;
+  text-align: left;
+}
+
+.card__lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: left;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.item + .item {
+  border-top: 1px solid #f3f4f6;
+}
+
+.item__name,
+.item__value {
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.item__value {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.item__note {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* The likely ages are the answer on this screen, so they get the largest text. */
+#optionsList .item {
+  align-items: center;
+  padding: 14px 0;
+}
+
+#optionsList .item__value {
+  color: var(--accentText);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.source {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.chart {
+  position: relative;
+  margin: 12px 0 14px;
+  padding-top: 34px;
+  border-radius: 8px;
+}
+
+.chart:focus-visible {
+  outline: 2px solid var(--accentText);
+  outline-offset: 5px;
+}
+
+.chart__bars {
+  display: flex;
+  height: 112px;
+  border-bottom: 1px solid var(--quietBar);
+}
+
+.chart__column {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px;
+}
+
+.chart__bar {
+  width: 100%;
+  max-width: 24px;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: var(--quietBar);
+}
+
+.chart__bar--likely {
+  background: var(--accent);
+}
+
+.chart__column.is-active .chart__bar {
+  filter: brightness(0.75);
+}
+
+.chart__axis {
+  position: relative;
+  height: 20px;
+}
+
+.chart__tick {
+  position: absolute;
+  top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+
+.chart__unit {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chart__tip {
+  position: absolute;
+  top: 0;
+  margin: 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--fg);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .reset {
@@ -337,7 +574,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 12px 14px;
   border: none;
   background: transparent;
-  color: var(--accent);
+  color: var(--accentText);
   font-weight: 700;
   font-size: 15px;
   cursor: pointer;
@@ -395,6 +632,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .flap__text {
     font-size: 52px;
   }
+  .flaps--range .flap {
+    width: 46px;
+    height: 68px;
+  }
+  .flaps--range .flap__text {
+    font-size: 36px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -402,4 +646,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     animation: none !important;
     transition: none !important;
   }
+}
+
+[hidden] {
+  display: none !important;
 }

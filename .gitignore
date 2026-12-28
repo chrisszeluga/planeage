@@ -10,3 +10,6 @@ data/temp.zip
 npm-debug.log*
 *-debug.log*
 .gcloud/
+data/history/
+data/flights-*/
+data/faa-*/

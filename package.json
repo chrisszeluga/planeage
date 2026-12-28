@@ -4,11 +4,9 @@
   "description": "Resolve Flight # -> Tail # -> FAA mfr year -> aircraft age.",
   "main": "server.js",
   "scripts": {
-    "refresh": "node scripts/refresh-faa.js",
+    "refresh": "node scripts/refresh.js",
     "start": "node server.js",
     "test": "node --test",
-    "verify": "node --expose-gc scripts/verify.js",
-    "verify:full": "node --expose-gc scripts/verify.js --full-scan",
     "deploy:gcp": "cloud/deploy.sh"
   },
   "keywords": [],
@@ -17,7 +15,7 @@
   "type": "commonjs",
   "dependencies": {
     "@google-cloud/storage": "^7.18.0",
-    "adm-zip": "^0.5.16",
+    "adm-zip": "^0.7.2",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",

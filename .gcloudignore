@@ -9,3 +9,6 @@ npm-debug.log*
 data/*.csv
 data/*.old
 data/temp.zip
+data/history/
+data/flights-*/
+data/faa-*/
