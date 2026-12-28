@@ -17,8 +17,6 @@ WEB_SERVICE_NAME="${WEB_SERVICE_NAME:-planeage-web}"
 REFRESH_JOB_NAME="${REFRESH_JOB_NAME:-planeage-refresh}"
 
 GCS_BUCKET="${GCS_BUCKET:-${BUCKET:-}}"
-GCS_MANIFEST_OBJECT="${GCS_MANIFEST_OBJECT:-faa/current.json}"
-GCS_PREFIX="${GCS_PREFIX:-faa}"
 
 AR_REPO="${AR_REPO:-planeage}"
 IMAGE_NAME="${IMAGE_NAME:-planeage-app}"
@@ -96,7 +94,7 @@ gcloud run deploy "$WEB_SERVICE_NAME" \
   --region "$REGION" \
   --image "$IMAGE" \
   --allow-unauthenticated \
-  --set-env-vars "FAA_DATA_BACKEND=gcs,GCS_BUCKET=$GCS_BUCKET,GCS_MANIFEST_OBJECT=$GCS_MANIFEST_OBJECT,GCS_MANIFEST_CACHE_MS=60000,RAPIDAPI_TIMEOUT_MS=$RAPIDAPI_TIMEOUT_MS,TRUST_PROXY=$TRUST_PROXY${PLANEAGE_DEBUG:+,PLANEAGE_DEBUG=$PLANEAGE_DEBUG}" \
+  --set-env-vars "FAA_DATA_BACKEND=gcs,GCS_BUCKET=$GCS_BUCKET,RAPIDAPI_TIMEOUT_MS=$RAPIDAPI_TIMEOUT_MS,TRUST_PROXY=$TRUST_PROXY${PLANEAGE_DEBUG:+,PLANEAGE_DEBUG=$PLANEAGE_DEBUG}" \
   --set-secrets "RAPIDAPI_KEY=$RAPIDAPI_SECRET_NAME:latest" \
   $(maybe_set_service_account_flag "$WEB_SERVICE_ACCOUNT")
 
@@ -106,9 +104,10 @@ gcloud run jobs deploy "$REFRESH_JOB_NAME" \
   --region "$REGION" \
   --image "$IMAGE" \
   --command /cnb/process/refresh \
+  --args "" \
   --task-timeout "$REFRESH_TASK_TIMEOUT" \
   --memory "$REFRESH_MEMORY" \
-  --set-env-vars "FAA_DATA_DIR=/tmp/planeage-data,GCS_BUCKET=$GCS_BUCKET,GCS_PREFIX=$GCS_PREFIX,GCS_MANIFEST_OBJECT=$GCS_MANIFEST_OBJECT" \
+  --set-env-vars "FAA_DATA_DIR=/tmp/planeage-data,GCS_BUCKET=$GCS_BUCKET" \
   $(maybe_set_service_account_flag "$REFRESH_SERVICE_ACCOUNT")
 
 echo "Done."

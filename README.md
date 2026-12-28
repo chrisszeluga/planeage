@@ -15,7 +15,7 @@ View it live at [planeage.com](https://planeage.com/).
    - set `RAPIDAPI_KEY=...`
 3. Download the government data (takes about 5 minutes):
    - `npm run refresh`
-   - saves the FAA registry in `data/` and flight history in `data/history/`
+   - saves the FAA plane list in `data/` and flight history in `data/history/`
 
 ## Run
 
@@ -51,5 +51,3 @@ See `cloud/README.md` for the Cloud Storage + Cloud Run + Cloud Scheduler setup.
 - `FAA_DATA_BACKEND` — `local` (default) or `gcs`
 - `FAA_DATA_DIR` — override the local data directory (default `./data`)
 - `GCS_BUCKET` — Cloud Storage bucket for all data (used when `FAA_DATA_BACKEND=gcs`)
-- `GCS_MANIFEST_OBJECT` — manifest JSON object (default `faa/current.json`)
-- `GCS_MANIFEST_CACHE_MS` — manifest cache TTL (default `60000`)

@@ -3,8 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 
 const { splitCsvLine } = require('../lib/csv');
-const { localSource } = require('../lib/storage');
-const { findAircraft, toNNumber } = require('../lib/registry');
+const { findInList, toNNumber } = require('../lib/registry');
 const { typeFromFaaModel, typeFromApiModel, isSameType } = require('../lib/aircraft-types');
 const { estimateAge, summarize } = require('../lib/estimate');
 const { ageOnDate, lookupFlight, uniqueLegs } = require('../lib/lookup');
@@ -14,13 +13,10 @@ const {
   fullTail,
   previousMonths,
 } = require('../scripts/refresh-history');
+const { buildPlaneList } = require('../scripts/refresh-faa');
 const { app, isRealDate } = require('../server');
 
-const fixture = (name) => localSource(path.join(__dirname, 'fixtures', name));
-const sources = {
-  master: fixture('master.real.header.csv'),
-  acftref: fixture('acftref.sample.csv'),
-};
+const fixture = (name) => path.join(__dirname, 'fixtures', name);
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -62,11 +58,16 @@ test('N-numbers lose the prefix and foreign registrations are rejected', () => {
   assert.equal(toNNumber('9V-SMF'), null);
 });
 
-test('registry lookup finds several aircraft in one pass and skips unknown ones', async () => {
-  const found = await findAircraft(['123AB', '100', 'NOPE'], sources);
-  assert.deepEqual(found.get('123AB'), { year: 2015, type: 'Boeing 737-800' });
-  assert.equal(found.get('100').year, 1998);
-  assert.equal(found.size, 2);
+test('plane list joins FAA planes to their models and can be searched', async () => {
+  const lines = await buildPlaneList(
+    fixture('master.real.header.csv'),
+    fixture('acftref.sample.csv'),
+  );
+  const list = lines.join('\n');
+  assert.deepEqual(findInList(list, '123AB'), { year: 2015, type: 'Boeing 737-800' });
+  assert.deepEqual(findInList(list, '100'), { year: 1998, type: 'KITCO MODEL-X' });
+  assert.equal(findInList(list, '23AB'), null);
+  assert.equal(findInList(list, '10'), null);
 });
 
 test('FAA and AeroDataBox model names map to the same type', () => {
@@ -261,12 +262,28 @@ test('assigned foreign aircraft get their age from AeroDataBox', async () => {
       { firstFlightDate: '2019-07-02', deliveryDate: '2019-07-27', numSeats: 331 },
     ],
   ]);
-  const [leg] = await lookupFlight('ZZ47', '2026-12-29');
+  const [leg] = await lookupFlight('ZZ47', '2026-12-29', '2026-12-28');
   assert.deepEqual(leg.plane.age, { years: 7, months: 5 });
   assert.equal(leg.plane.type, 'Airbus A350-1000');
   assert.equal(leg.plane.seats, 331);
   assert.equal(leg.estimate, null);
   assert.ok(calls[0].includes('dateLocalRole=Departure'));
+});
+
+test('a flight leaving soon and its past week come from one request', async () => {
+  const flight = (day, reg) =>
+    apiFlight({ departs: `2026-12-${day} 08:55+01:00`, aircraft: { model: 'Airbus A330', reg } });
+  const calls = mockAeroDataBox([
+    ['/flights/number/ZZ48/', [flight(27, 'N1'), flight(28, 'N2'), flight(29)]],
+  ]);
+  const legs = await lookupFlight('ZZ48', '2026-12-29', '2026-12-28');
+  assert.equal(legs.length, 1);
+  assert.ok(legs[0].departs.startsWith('2026-12-29'));
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes('/2026-12-22/2026-12-29?'));
+
+  await lookupFlight('ZZ48', '2026-12-29', '2026-12-28');
+  assert.equal(calls.length, 1, 'a repeat lookup uses the cached answer');
 });
 
 test('unassigned flights without history keep the scheduled model', async () => {
@@ -279,7 +296,7 @@ test('unassigned flights without history keep the scheduled model', async () => 
 
 test('an AeroDataBox failure is reported when there is no history to use', async () => {
   globalThis.fetch = async () => new Response('', { status: 500 });
-  await assert.rejects(lookupFlight('ZZ47', '2027-06-15', '2026-12-28'), /HTTP 500/);
+  await assert.rejects(lookupFlight('ZZ49', '2027-06-15', '2026-12-28'), /HTTP 500/);
 });
 
 test('past flights that cannot be found return no legs', async () => {

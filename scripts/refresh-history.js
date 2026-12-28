@@ -8,7 +8,7 @@ const { Readable } = require('stream');
 const AdmZip = require('adm-zip');
 const config = require('../lib/config');
 const { splitCsvLine } = require('../lib/csv');
-const { localSource, gcsBucket } = require('../lib/storage');
+const { save } = require('../lib/storage');
 const { findAircraft, toNNumber } = require('../lib/registry');
 const { downloadToFile, DownloadError } = require('./download');
 
@@ -156,12 +156,12 @@ function buildHistory({ routes, flights }, planes, months) {
   return history;
 }
 
-async function lookUpPlanes(airlines, sources) {
+async function lookUpPlanes(airlines) {
   const tails = new Set();
   for (const { routes } of airlines.values()) {
     for (const flown of routes.values()) for (const tail of flown.keys()) tails.add(tail);
   }
-  const records = await findAircraft([...tails].map(toNNumber).filter(Boolean), sources);
+  const records = await findAircraft([...tails].map(toNNumber).filter(Boolean));
   const planes = new Map();
   for (const tail of tails) {
     const record = records.get(toNNumber(tail));
@@ -172,22 +172,6 @@ async function lookUpPlanes(airlines, sources) {
   console.log(`Matched ${known} of ${tails.size} planes to an FAA build year.`);
   if (known / tails.size < MIN_KNOWN_SHARE) throw new Error('Too few planes matched the FAA file');
   return planes;
-}
-
-async function publish(airline, history) {
-  const body = JSON.stringify(history);
-  const dir = path.join(config.dataDir, 'history');
-  await fsp.mkdir(dir, { recursive: true });
-  const target = path.join(dir, `${airline}.json`);
-  await fsp.writeFile(`${target}.tmp`, body);
-  await fsp.rename(`${target}.tmp`, target);
-
-  if (config.bucket) {
-    await gcsBucket()
-      .file(`${config.historyPrefix}/${airline}.json`)
-      .save(body, { resumable: false, contentType: 'application/json; charset=utf-8' });
-  }
-  console.log(`Saved ${airline} history (${Math.round(body.length / 1024)} KB).`);
 }
 
 async function refreshHistory() {
@@ -201,13 +185,12 @@ async function refreshHistory() {
       await fsp.rm(zipPath);
     }
 
-    const planes = await lookUpPlanes(collector.airlines, {
-      master: localSource(path.join(config.dataDir, 'master.csv')),
-      acftref: localSource(path.join(config.dataDir, 'acftref.csv')),
-    });
+    const planes = await lookUpPlanes(collector.airlines);
     const months = files.map((file) => file.label);
     for (const [airline, flown] of collector.airlines) {
-      await publish(airline, buildHistory(flown, planes, months));
+      const body = JSON.stringify(buildHistory(flown, planes, months));
+      await save(`history/${airline}.json`, body, 'application/json; charset=utf-8');
+      console.log(`Saved ${airline} history (${Math.round(body.length / 1024)} KB).`);
     }
   } finally {
     await fsp.rm(tempDir, { recursive: true, force: true });

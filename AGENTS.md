@@ -25,7 +25,7 @@ An estimate must always look like an estimate. Show the range, the flights it's 
 | `lib/aircraft-types.js` | Maps FAA and AeroDataBox model names to one label |
 | `lib/registry.js` | FAA registry lookups by N-number |
 | `lib/aerodatabox.js` | AeroDataBox client and quota protection |
-| `lib/storage.js` | Reads data from disk or Cloud Storage |
+| `lib/storage.js` | Reads and saves data on disk or in Cloud Storage |
 | `lib/csv.js`, `lib/config.js` | CSV parsing and environment settings |
 | `scripts/refresh.js` | Runs both data refreshes |
 
@@ -36,14 +36,16 @@ Read environment variables in `lib/config.js` and nowhere else.
 - Always pass `dateLocalRole=Departure`. Without it the API also returns flights *arriving* that day, which gives the wrong plane for overnight flights.
 - One flight number can cover several legs. Return them all and let the user choose.
 - Scheduled models are often available months ahead. Names can be broad ("Boeing 737"), and `lib/aircraft-types.js` handles that.
-- Requests are limited each month. A lookup makes one flight call and at most one or two extra calls. Extra calls must use `getOptional`, which stops them when the quota runs low.
-- Check the plan's storage terms before saving any AeroDataBox data. Extra calls are kept in memory for 12 hours and never written to disk.
+- Requests are limited each month. A lookup makes one flight call and at most one extra call per plane. Extra calls must use `getOptional`, which stops them when the quota runs low.
+- One call covers up to 7 days. For flights leaving by tomorrow, that includes the past week's planes, so don't ask for them separately.
+- Test with fake or saved responses. Live calls use up visitors' lookups.
+- Check the plan's storage terms before saving any AeroDataBox data. Answers are kept in memory for up to 12 hours (5 minutes for flights leaving soon) and never written to disk.
 
 ### FAA registry (weekly)
-- Source: `https://registry.faa.gov/database/ReleasableAircraft.zip`, saved as `data/master.csv` and `data/acftref.csv`.
+- Source: `https://registry.faa.gov/database/ReleasableAircraft.zip`. `scripts/refresh-faa.js` turns it into `data/planes.csv`, one `number,year,model` line per plane.
 - N-numbers have no leading `N` in the file. Use `toNNumber`.
 - Some airline planes have no build year. AeroDataBox fills the gap for assigned planes. The history builder skips them.
-- `master.csv` is about 200 MB. Stream it with `findRowsByKey` and never load it whole. Look up several aircraft in one pass.
+- The FAA file is about 200 MB. Reading it during a lookup took 8 seconds on Cloud Run, so only the refresh reads it. The web service keeps the 9 MB plane list in memory.
 
 ### BTS on-time records (monthly)
 - Source: the Marketing Carrier files at `https://transtats.bts.gov/PREZIP/`. They list the tail number of every US domestic flight by the airlines that report, about two months late.
@@ -67,7 +69,7 @@ When this logic changes, test it against flights whose planes are now known. On 
 
 ## 6. Refreshes
 - `npm run refresh` updates the FAA data, then the flight history. In production, a Cloud Run job runs it every Monday at 02:00 UTC.
-- New FAA files are checked before they replace good ones. Keep that order.
+- New data is checked before it replaces good data. Keep that order.
 - The refresh must fail with a non-zero exit code when a source is missing, too small or changes format. Never publish partial data.
 
 ## 7. Interface

@@ -13,6 +13,7 @@ const { body, validationResult } = require('express-validator');
 const helmet = require('helmet');
 const config = require('./lib/config');
 const { lookupFlight } = require('./lib/lookup');
+const { readPlanes } = require('./lib/storage');
 
 const app = express();
 
@@ -300,6 +301,8 @@ if (require.main === module) {
   app.listen(config.port, () => {
     console.log(`PlaneAge listening on http://localhost:${config.port}`);
   });
+  // Loading the plane list now keeps the first lookup fast.
+  readPlanes().catch((err) => console.error('Could not load the FAA plane list:', err));
 }
 
 module.exports = { app, isRealDate };
