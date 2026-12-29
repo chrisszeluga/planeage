@@ -9,7 +9,12 @@
     "test": "node --test",
     "deploy:gcp": "cloud/deploy.sh"
   },
-  "keywords": ["aviation", "aircraft", "flights", "faa"],
+  "keywords": [
+    "aviation",
+    "aircraft",
+    "flights",
+    "faa"
+  ],
   "homepage": "https://planeage.com/",
   "repository": "github:chrisszeluga/planeage",
   "author": "",
@@ -21,7 +26,6 @@
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
-    "express-validator": "^7.3.1",
     "helmet": "^8.1.0"
   }
 }

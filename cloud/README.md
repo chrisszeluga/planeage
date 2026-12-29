@@ -63,3 +63,11 @@ This sends the key straight to Secret Manager without printing it:
 ```bash
 node --env-file=.env -e 'process.stdout.write(process.env.RAPIDAPI_KEY)' | gcloud secrets versions add rapidapi-key --project planeage --data-file=-
 ```
+
+## Reading what people type
+
+Each lookup writes one log line with the typed text, the date and the result. Google Cloud deletes these after 30 days. This lists the ones PlaneAge couldn't read:
+
+```bash
+gcloud logging read 'jsonPayload.message="Lookup" AND jsonPayload.result:"invalid"' --project planeage --freshness=30d --format="table(timestamp.date(),jsonPayload.typed,jsonPayload.result)"
+```

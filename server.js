@@ -9,21 +9,33 @@ const path = require('path');
 const zlib = require('zlib');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
-const { body, validationResult } = require('express-validator');
 const helmet = require('helmet');
 const config = require('./lib/config');
+const { parseFlightNumber } = require('./lib/flight-number');
 const { lookupFlight } = require('./lib/lookup');
 const { readPlanes } = require('./lib/storage');
 
 const app = express();
 
 const MESSAGES = {
-  invalidInput: 'Enter a flight number like AA1234 and a valid date.',
+  badRequest: 'Something was wrong with that request. Reload the page and try again.',
   serverError: 'Something went wrong on our end. Please try again.',
   notFound: 'Not found.',
   unavailable: 'Flight details are unavailable right now. Please try again in a few minutes.',
   noFlight: 'We couldn’t find that flight on that date. Check the number, or try a nearby date.',
 };
+
+// One for each problem parseFlightNumber can return, plus the date.
+const INVALID_MESSAGES = {
+  noAirline: 'Add the airline before the number, like AA1234 for American.',
+  noNumber: 'Add the flight number after the airline, like AA1234.',
+  tooLong: 'That number is too long. Use the airline code and up to 4 digits, like AA1234.',
+  unknownAirline:
+    'We don’t recognize that airline name. Use its 2-character code, like AA1234 for American.',
+  format: 'Use the airline code and up to 4 digits, like AA1234. It’s in your booking email.',
+  date: 'Choose a valid date.',
+};
+const MAX_LOGGED_LENGTH = 40;
 
 // Lets people try the app without using an API call.
 const DEMO_FLIGHT = {
@@ -213,56 +225,58 @@ const checkFlightLimiter = rateLimit({
 
 function requireJson(req, res, next) {
   if (req.is('application/json')) return next();
-  return res.status(415).json({ ok: false, message: MESSAGES.invalidInput });
+  return res.status(415).json({ ok: false, message: MESSAGES.badRequest });
 }
 
 function isRealDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
 }
 
-const validateCheckFlight = [
-  body('flightNumber')
-    .isString()
-    .customSanitizer((value) => String(value).replace(/\s+/g, '').toUpperCase())
-    .matches(/^([A-Z][A-Z0-9]|[0-9][A-Z]|[A-Z]{3})\d{1,4}[A-Z]?$/),
-  body('date')
-    .isString()
-    .trim()
-    .matches(/^\d{4}-\d{2}-\d{2}$/)
-    .bail()
-    .custom(isRealDate),
-];
+// One line per lookup, to show what people type and how it turned out. Google
+// Cloud deletes these after 30 days. The length limit keeps each line small.
+function logLookup({ typed, date, flightNumber = null, result }) {
+  const cut = (value) => (typeof value === 'string' ? value.slice(0, MAX_LOGGED_LENGTH) : null);
+  console.log(
+    JSON.stringify({ message: 'Lookup', typed: cut(typed), flightNumber, date: cut(date), result }),
+  );
+}
 
-app.post(
-  '/check-flight',
-  checkFlightLimiter,
-  requireJson,
-  validateCheckFlight,
-  async (req, res) => {
-    if (!validationResult(req).isEmpty()) {
-      return res.status(400).json({ ok: false, message: MESSAGES.invalidInput });
-    }
-    const { flightNumber, date } = req.body;
+function resultType(legs) {
+  if (legs.length === 0) return 'no flight';
+  if (legs.some((leg) => leg.plane)) return 'plane';
+  return legs.some((leg) => leg.estimate) ? 'estimate' : 'no estimate';
+}
 
-    if (flightNumber === DEMO_FLIGHT.flightNumber && date === DEMO_FLIGHT.date) {
-      return res.json({ ok: true, ...DEMO_FLIGHT });
-    }
-    if (!config.rapidApiKey) {
-      console.error('RAPIDAPI_KEY is not set.');
-      return res.status(500).json({ ok: false, message: MESSAGES.serverError });
-    }
+app.post('/check-flight', checkFlightLimiter, requireJson, async (req, res) => {
+  const { flightNumber: typed, date } = req.body || {};
+  const { flightNumber, problem } = parseFlightNumber(typeof typed === 'string' ? typed : '');
+  const invalid = problem || (isRealDate(date) ? null : 'date');
+  if (invalid) {
+    logLookup({ typed, date, flightNumber, result: `invalid: ${invalid}` });
+    return res.status(400).json({ ok: false, message: INVALID_MESSAGES[invalid] });
+  }
 
-    try {
-      const legs = await lookupFlight(flightNumber, date);
-      if (legs.length === 0) return res.json({ ok: false, message: MESSAGES.noFlight });
-      return res.json({ ok: true, flightNumber, date, legs });
-    } catch (err) {
-      console.error('Lookup failed:', err);
-      return res.json({ ok: false, message: MESSAGES.unavailable });
-    }
-  },
-);
+  if (flightNumber === DEMO_FLIGHT.flightNumber && date === DEMO_FLIGHT.date) {
+    return res.json({ ok: true, ...DEMO_FLIGHT });
+  }
+  if (!config.rapidApiKey) {
+    console.error('RAPIDAPI_KEY is not set.');
+    return res.status(500).json({ ok: false, message: MESSAGES.serverError });
+  }
+
+  try {
+    const legs = await lookupFlight(flightNumber, date);
+    logLookup({ typed, date, flightNumber, result: resultType(legs) });
+    if (legs.length === 0) return res.json({ ok: false, message: MESSAGES.noFlight });
+    return res.json({ ok: true, flightNumber, date, legs });
+  } catch (err) {
+    logLookup({ typed, date, flightNumber, result: 'failed' });
+    console.error('Lookup failed:', err);
+    return res.json({ ok: false, message: MESSAGES.unavailable });
+  }
+});
 
 function shouldServeHtml404(req) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
@@ -291,7 +305,7 @@ app.use((req, res) => {
 
 app.use((err, req, res, _next) => {
   if (err && err.type === 'entity.parse.failed') {
-    return res.status(400).json({ ok: false, message: MESSAGES.invalidInput });
+    return res.status(400).json({ ok: false, message: MESSAGES.badRequest });
   }
   console.error(err && err.stack ? err.stack : String(err));
   res.status(500).json({ ok: false, message: MESSAGES.serverError });

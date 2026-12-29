@@ -6,6 +6,8 @@ const { splitCsvLine } = require('../lib/csv');
 const { findInList, toNNumber } = require('../lib/registry');
 const { typeFromFaaModel, typeFromApiModel, isSameType } = require('../lib/aircraft-types');
 const { estimateAge, summarize } = require('../lib/estimate');
+const config = require('../lib/config');
+const { parseFlightNumber } = require('../lib/flight-number');
 const { ageOnDate, lookupFlight, uniqueLegs } = require('../lib/lookup');
 const {
   buildHistory,
@@ -304,13 +306,48 @@ test('past flights that cannot be found return no legs', async () => {
   assert.deepEqual(await lookupFlight('DL323', '2026-01-10', '2026-12-28'), []);
 });
 
+test('flight numbers are understood the way people type them', () => {
+  const typed = {
+    DL1209: ['dl 1209', 'DL-1209', 'dal1209', 'DL01209', 'DL12O9', '1209 DL', 'Flight DL 1209'],
+    DL1230: ['DL123O', 'Delta 1230', 'delta air lines 1230', '1230 Delta', 'Detla 1230'],
+    UA88: ['United 88', 'untied airlines 88', 'UAL88', 'United Express 88'],
+    B6615: ['B6 615', 'JetBlue 615'],
+    AA123: ['AAL123', 'American Eagle 123'],
+    '3K123': ['3k123'],
+    ABC123: ['abc 123'],
+  };
+  for (const [flightNumber, examples] of Object.entries(typed)) {
+    for (const example of examples) {
+      assert.deepEqual(parseFlightNumber(example), { flightNumber }, example);
+    }
+  }
+});
+
+test('flight numbers that cannot be understood say what is wrong', () => {
+  const typed = {
+    noAirline: ['1234', 'flight 1234'],
+    noNumber: ['Delta', 'DL', 'southwest airlines'],
+    tooLong: ['AA12345', 'Delta 12345'],
+    unknownAirline: ['Flydubai 123'],
+    format: ['', '???', 'GH7K2P', 'N550DN', 'DL1209 AA5'],
+  };
+  for (const [problem, examples] of Object.entries(typed)) {
+    for (const example of examples) {
+      assert.deepEqual(parseFlightNumber(example), { problem }, example);
+    }
+  }
+});
+
 test('calendar dates are validated', () => {
   assert.ok(isRealDate('2028-02-29'));
   assert.ok(!isRealDate('2026-02-31'));
   assert.ok(!isRealDate('2026-13-01'));
+  assert.ok(!isRealDate(undefined));
 });
 
-test('HTTP endpoint serves the demo flight and rejects bad input', async (t) => {
+test('HTTP endpoint serves the demo flight and explains bad input', async (t) => {
+  const logged = [];
+  t.mock.method(console, 'log', (line) => logged.push(JSON.parse(line)));
   const server = app.listen(0);
   t.after(() => server.close());
   const post = async (body) => {
@@ -324,6 +361,27 @@ test('HTTP endpoint serves the demo flight and rejects bad input', async (t) => 
 
   const demo = await post({ flightNumber: 'tt 111', date: '2025-01-01' });
   assert.equal(demo.data.legs[0].plane.age.years, 10);
-  assert.equal((await post({ flightNumber: 'DL', date: '2025-01-01' })).status, 400);
-  assert.equal((await post({ flightNumber: 'DL47', date: '2026-02-31' })).status, 400);
+
+  const noAirline = await post({ flightNumber: '1234', date: '2025-01-01' });
+  assert.equal(noAirline.status, 400);
+  assert.match(noAirline.data.message, /Add the airline/);
+  const badDate = await post({ flightNumber: 'DL47', date: '2026-02-31' });
+  assert.equal(badDate.data.message, 'Choose a valid date.');
+  assert.equal((await post({ flightNumber: { a: 1 }, date: 5 })).status, 400);
+  assert.equal((await post({ flightNumber: 'x'.repeat(500), date: '2025-01-01' })).status, 400);
+
+  t.mock.property(config, 'rapidApiKey', 'test');
+  mockAeroDataBox([]);
+  await post({ flightNumber: 'Delta 323', date: '2026-01-10' });
+
+  assert.deepEqual(
+    logged.map(({ typed, flightNumber, result }) => [typed, flightNumber, result]),
+    [
+      ['1234', null, 'invalid: noAirline'],
+      ['DL47', 'DL47', 'invalid: date'],
+      [null, null, 'invalid: format'],
+      ['x'.repeat(40), null, 'invalid: format'],
+      ['Delta 323', 'DL323', 'no flight'],
+    ],
+  );
 });

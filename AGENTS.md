@@ -20,6 +20,7 @@ An estimate must always look like an estimate. Show the range, the flights it's 
 | Path | Contents |
 |---|---|
 | `server.js` | HTTP only: routes, validation, headers, rate limits, messages |
+| `lib/flight-number.js` | Reads what people type, such as "Delta 1209". Names the problem when it can't |
 | `lib/lookup.js` | Turns a flight number and date into a list of legs |
 | `lib/estimate.js` | Age ranges from past flights. Pure functions, no I/O |
 | `lib/aircraft-types.js` | Maps FAA and AeroDataBox model names to one label |
@@ -80,6 +81,7 @@ When this logic changes, test it against flights whose planes are now known. On 
 - Don't use red, yellow or green for age. An older plane isn't an unsafe one.
 - Show details only when the data has them. Hide empty rows.
 - Everything works by keyboard, with a visible focus state.
+- Accept a flight number when the intent is clear. Otherwise the error says what's missing and shows the format.
 - Every input has a label. Results and errors are announced to screen readers.
 - Text meets WCAG AA contrast.
 - Check changes at phone width.
@@ -99,4 +101,5 @@ This applies to interface text, errors, docs, comments and commit messages. Run 
 - Run `npm test` before finishing. Tests must not call outside services.
 - Keep functions small. Delete code that's no longer used.
 - Never commit `.env` or downloaded data.
+- Each lookup logs what was typed, the date and the result. Never add an IP address or anything else that identifies a visitor.
 - Don't deploy or change cloud resources unless asked.

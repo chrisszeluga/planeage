@@ -485,11 +485,6 @@
     }
   }
 
-  flightInput.addEventListener('input', () => {
-    const cleaned = flightInput.value.toUpperCase().replace(/[^0-9A-Z\s]/g, '');
-    if (flightInput.value !== cleaned) flightInput.value = cleaned;
-  });
-
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     lookup();
