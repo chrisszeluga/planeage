@@ -1,5 +1,5 @@
 // Builds data/history/<airline>.json from the US Bureau of Transportation
-// Statistics on-time records: which planes flew each route, and when they were built.
+// Statistics on-time records: which planes flew each route and when they were built.
 const fsp = require('fs/promises');
 const path = require('path');
 const readline = require('readline');

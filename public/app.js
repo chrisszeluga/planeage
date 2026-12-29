@@ -350,7 +350,7 @@
       ? `the last ${plural(recent.length, 'flight')}`
       : `${recent.length} recent planes`;
     if (!flown) return `On the schedule, but not in ${sample}`;
-    return `${flown} of ${sample}${scheduled ? ', and on the schedule' : ''}`;
+    return `${flown} of ${sample}${scheduled ? ', also on the schedule' : ''}`;
   }
 
   // Used when a flight switches between models and one range would be too wide.
@@ -400,7 +400,7 @@
     const share = estimate.underTenPercent;
     const underTen =
       share > 0 && share < 100 ? `Under 10 years old on ${share}% of past flights` : '';
-    // A handful of planes is too few to chart, and the list below shows them all.
+    // A handful of planes is too few to chart. The list below shows them all.
     const hasChart = estimate.basis.scope !== 'recent' && estimate.ages.length > 2;
     if (hasChart) renderHistory(leg, underTen);
     ageNote.textContent = hasChart ? waiting : `${waiting} ${sourceText(leg, false)}`;

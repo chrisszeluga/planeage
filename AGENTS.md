@@ -8,7 +8,7 @@ Most people look while they're booking, weeks before an airline assigns a plane.
 - **Assigned plane:** the exact age, when the flight has a tail number.
 - **Booking estimate:** a likely age range, when it doesn't. It uses the scheduled model and past flights.
 
-An estimate must always look like an estimate. Show the range, the flights it's based on, and the period they cover.
+An estimate must always look like an estimate. Show the range, the flights it's based on and the period they cover.
 
 ## 2. Stack
 - Node.js with CommonJS (`require`) and Express.
@@ -36,7 +36,7 @@ Read environment variables in `lib/config.js` and nowhere else.
 ### AeroDataBox (live, metered)
 - Always pass `dateLocalRole=Departure`. Without it the API also returns flights *arriving* that day, which gives the wrong plane for overnight flights.
 - One flight number can cover several legs. Return them all and let the user choose.
-- Scheduled models are often available months ahead. Names can be broad ("Boeing 737"), and `lib/aircraft-types.js` handles that.
+- Scheduled models are often available months ahead. Names can be broad ("Boeing 737"). `lib/aircraft-types.js` handles that.
 - Requests are limited each month. A lookup makes one flight call and at most one extra call per plane. Extra calls must use `getOptional`, which stops them when the quota runs low.
 - One call covers up to 7 days. For flights leaving by tomorrow, that includes the past week's planes, so don't ask for them separately.
 - Test with fake or saved responses. Live calls use up visitors' lookups.
@@ -62,11 +62,11 @@ Airlines swap planes often, so the schedule alone isn't enough. In December 2026
 4. With no scheduled model and no recent planes, use the route with any model.
 5. If none of that works, use the past week's planes when there are at least four. Otherwise show the scheduled model and say there isn't enough data.
 
-If AeroDataBox can't find a future flight, use the routes that flight number flew in the latest month of records, and tell the user.
+If AeroDataBox can't find a future flight, use the routes that flight number flew in the latest month of records. Tell the user when this happens.
 
 A range covers the middle 80% of past flights. When the flight uses several models and the range is wider than 8 years, list each likely model with its own range and how often it flew. The MAX 7, 8 and 9 count as one model in that list.
 
-When this logic changes, test it against flights whose planes are now known. On December 28, 2026, a sample of 23 flights that got a list had the right plane in it 22 times, and the plane's age was inside its range 20 times.
+When this logic changes, test it against flights whose planes are now known. On December 28, 2026, a sample of 23 flights that got a list had the right plane in it 22 times. The plane's age was inside its range 20 times.
 
 ## 6. Refreshes
 - `npm run refresh` updates the FAA data, then the flight history. In production, a Cloud Run job runs it every Monday at 02:00 UTC.
@@ -89,12 +89,14 @@ This applies to interface text, errors, docs, comments and commit messages. Run 
 
 - Say what happened and what to do next, in everyday words.
 - Use a number, name or date where a vague claim would go.
-- Avoid em dashes, "not X but Y" contrasts, groups of three added for rhythm, and closing lines that repeat the point.
+- Avoid em dashes, "not X but Y" contrasts, groups of three added for rhythm and closing lines that repeat the point.
+- Don't write ", and". Start a new sentence, or drop the comma. This includes the last item in a list.
+- Keep the README to what a visitor needs. Leave out test results, build history and credits.
 - Skip sales words and filler such as "seamless", "robust", "simply" and "powerful".
 - Comments explain why something is done. Leave out comments that restate the code.
 
 ## 9. Working on the code
 - Run `npm test` before finishing. Tests must not call outside services.
-- Keep functions small, and delete code that's no longer used.
+- Keep functions small. Delete code that's no longer used.
 - Never commit `.env` or downloaded data.
 - Don't deploy or change cloud resources unless asked.

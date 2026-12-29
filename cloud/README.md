@@ -30,7 +30,7 @@ The web service loads the plane list when it starts and reads each airline's his
 - `FAA_DATA_DIR=/tmp/planeage-data` (Cloud Run containers should write under `/tmp`)
 - `GCS_BUCKET=your-bucket`
 
-The FAA registry changes weekly. Flight records come out monthly, about two months late, and the weekly run picks up each new month. If a source fails, the run exits with an error and the last good data stays in place.
+The FAA registry changes weekly. Flight records come out monthly, about two months late. The weekly run picks up each new month. If a source fails, the run exits with an error and the last good data stays in place.
 
 Run the job once before the first deploy of the web service, so its data exists:
 
@@ -49,7 +49,7 @@ One simple pattern is an authenticated Scheduler HTTP target that calls the Clou
 Run `npm run deploy:gcp` (or `cloud/deploy.sh`) after you have `gcloud` authenticated.
 
 - Provide `RAPIDAPI_KEY` as an environment variable once to create/update the Secret Manager secret (or create it manually).
-- Provide `PROJECT_ID` and `GCS_BUCKET` (and optionally `REGION`, service/job names, and service accounts).
+- Provide `PROJECT_ID` and `GCS_BUCKET` (and optionally `REGION`, service/job names and service accounts).
 
 The deploy script builds a single image using Buildpacks (`gcloud builds submit --pack ...`) and deploys:
 

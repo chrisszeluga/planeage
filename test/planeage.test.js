@@ -146,7 +146,7 @@ const estimate = (model, extra) =>
     ...extra,
   });
 
-test('estimate prefers the route, then the airline, and gives up without data', () => {
+test('estimate prefers the route, then the airline and gives up without data', () => {
   assert.equal(estimate('Boeing 737-800').basis.scope, 'route');
   assert.equal(estimate('Boeing 737-800').typical, 10);
   assert.equal(estimate('Boeing 737 MAX 8').basis.scope, 'airline');
