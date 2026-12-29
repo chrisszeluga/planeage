@@ -28,6 +28,7 @@ An estimate must always look like an estimate. Show the range, the flights it's 
 | `lib/storage.js` | Reads and saves data on disk or in Cloud Storage |
 | `lib/csv.js`, `lib/config.js` | CSV parsing and environment settings |
 | `scripts/refresh.js` | Runs both data refreshes |
+| `docs/` | README screenshot. Retake it with sample flights, so no AeroDataBox data is saved |
 
 Read environment variables in `lib/config.js` and nowhere else.
 

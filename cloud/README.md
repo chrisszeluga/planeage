@@ -58,8 +58,8 @@ The deploy script builds a single image using Buildpacks (`gcloud builds submit 
 
 ## Updating the RapidAPI secret from `.env`
 
-Avoid piping `node -e "require('dotenv').config(); ..."` directly into `gcloud secrets versions add`, because some `dotenv` versions print tips to stdout and can contaminate the secret value.
+This sends the key straight to Secret Manager without printing it:
 
-Use quiet mode:
-
-- `DOTENV_CONFIG_QUIET=true node -e 'require(\"dotenv\").config(); process.stdout.write(process.env.RAPIDAPI_KEY||\"\");' | gcloud secrets versions add rapidapi-key --project planeage --data-file=-`
+```bash
+node --env-file=.env -e 'process.stdout.write(process.env.RAPIDAPI_KEY)' | gcloud secrets versions add rapidapi-key --project planeage --data-file=-
+```

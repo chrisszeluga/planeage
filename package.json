@@ -1,7 +1,7 @@
 {
   "name": "planeage",
   "version": "0.1.0",
-  "description": "Resolve Flight # -> Tail # -> FAA mfr year -> aircraft age.",
+  "description": "Find out how old your plane is from a flight number and date.",
   "main": "server.js",
   "scripts": {
     "refresh": "node scripts/refresh.js",
@@ -9,7 +9,9 @@
     "test": "node --test",
     "deploy:gcp": "cloud/deploy.sh"
   },
-  "keywords": [],
+  "keywords": ["aviation", "aircraft", "flights", "faa"],
+  "homepage": "https://planeage.com/",
+  "repository": "github:chrisszeluga/planeage",
   "author": "",
   "license": "MIT",
   "type": "commonjs",
