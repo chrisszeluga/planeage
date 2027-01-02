@@ -42,6 +42,7 @@ Read environment variables in `lib/config.js` and nowhere else.
 - Scheduled models are often available months ahead. Names can be broad ("Boeing 737"). `lib/aircraft-types.js` handles that.
 - Requests are limited each month. A lookup makes one flight call. It asks about an assigned plane only when none of the plane lists has its build year. Past-week calls stop when the quota runs low.
 - One call covers up to 7 days. For flights leaving by tomorrow, that includes the past week's planes, so don't ask for them separately.
+- Flights more than a year away are refused without a request. Some plans stop at 180 days, so a rejected date past that gets the same message.
 - Test with fake or saved responses. Live calls use up visitors' lookups.
 - Check the plan's storage terms before saving any AeroDataBox data. Answers are kept in memory for up to 12 hours (5 minutes for flights leaving soon) and never written to disk.
 

@@ -19,6 +19,7 @@ const config = require('../lib/config');
 const { parseFlightNumber } = require('../lib/flight-number');
 const { lookupFlight, lookupPlane, uniqueLegs } = require('../lib/lookup');
 const { parseSearch } = require('../lib/search');
+const { DateOutOfRangeError } = require('../lib/aerodatabox');
 const {
   buildHistory,
   createCollector,
@@ -566,6 +567,18 @@ test('tail number lookups ask AeroDataBox only when the plane lists have no year
   await assert.rejects(lookupPlane('VT-OUT', '2026-12-30'), /429/);
 });
 
+test('dates AeroDataBox cannot reach are reported without a wasted request', async () => {
+  const calls = mockAeroDataBox([]);
+  const today = '2027-01-02';
+  await assert.rejects(lookupFlight('ZZ60', '2017-05-11', today), DateOutOfRangeError);
+  await assert.rejects(lookupFlight('ZZ60', '2029-05-11', today), DateOutOfRangeError);
+  assert.equal(calls.length, 0);
+
+  globalThis.fetch = async () => new Response('', { status: 400 });
+  await assert.rejects(lookupFlight('ZZ61', '2026-03-01', today), DateOutOfRangeError);
+  await assert.rejects(lookupFlight('ZZ61', '2026-12-01', today), /HTTP 400/);
+});
+
 test('calendar dates are validated', () => {
   assert.ok(isRealDate('2028-02-29'));
   assert.ok(!isRealDate('2026-02-31'));
@@ -600,7 +613,13 @@ test('HTTP endpoint serves the demo flight and explains bad input', async (t) =>
 
   t.mock.property(config, 'rapidApiKey', 'test');
   mockAeroDataBox([]);
-  await post({ flightNumber: 'Delta 323', date: '2026-01-10' });
+  const daysFromNow = (days) =>
+    new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await post({ flightNumber: 'Delta 323', date: daysFromNow(-100) });
+  const tooOld = await post({ flightNumber: 'CX888', date: '2017-05-11' });
+  assert.match(tooOld.data.message, /too long ago/);
+  const tooFarAhead = await post({ flightNumber: 'CX888', date: daysFromNow(500) });
+  assert.match(tooFarAhead.data.message, /too far ahead/);
   t.mock.method(registry, 'findAircraft', async () => new Map([['N215WN', { year: 2005 }]]));
   const tail = await post({ flightNumber: 'n215wn', date: '' });
   assert.equal(tail.data.tailNumber, 'N215WN');
@@ -616,6 +635,8 @@ test('HTTP endpoint serves the demo flight and explains bad input', async (t) =>
       [null, null, 'invalid: format'],
       ['x'.repeat(40), null, 'invalid: format'],
       ['Delta 323', 'DL323', 'no flight'],
+      ['CX888', 'CX888', 'date out of range'],
+      ['CX888', 'CX888', 'date out of range'],
       ['n215wn', 'N215WN', 'plane'],
       ['G-NONE', 'G-NONE', 'no plane'],
     ],

@@ -11,6 +11,7 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const helmet = require('helmet');
 const config = require('./lib/config');
+const { DateOutOfRangeError } = require('./lib/aerodatabox');
 const { lookupFlight, lookupPlane } = require('./lib/lookup');
 const { readLists } = require('./lib/registry');
 const { parseSearch } = require('./lib/search');
@@ -23,6 +24,9 @@ const MESSAGES = {
   notFound: 'Not found.',
   unavailable: 'Flight details are unavailable right now. Please try again in a few minutes.',
   noFlight: 'We couldn’t find that flight on that date. Check the number, or try a nearby date.',
+  tooOld:
+    'That flight was too long ago for us to look up. We go back up to a year. If you know the tail number, enter that instead.',
+  tooFarAhead: 'That date is too far ahead for us to look up. Try one within the next year.',
   noPlane: 'We couldn’t find a plane with that tail number. Check it, or try your flight number.',
 };
 
@@ -298,6 +302,11 @@ app.post('/check-flight', checkFlightLimiter, requireJson, async (req, res) => {
     logLookup({ ...lookup, result });
     return res.json(body);
   } catch (err) {
+    if (err instanceof DateOutOfRangeError) {
+      logLookup({ ...lookup, result: 'date out of range' });
+      const isPast = date < new Date().toISOString().slice(0, 10);
+      return res.json({ ok: false, message: isPast ? MESSAGES.tooOld : MESSAGES.tooFarAhead });
+    }
     logLookup({ ...lookup, result: 'failed' });
     console.error('Lookup failed:', err);
     return res.json({ ok: false, message: MESSAGES.unavailable });
