@@ -116,14 +116,14 @@
     setTimeout(step, delay);
   }
 
-  function renderFlaps(low, high, unit) {
+  function renderFlaps(low, high) {
     const token = ++animationToken;
     const isRange = high !== low;
     flapsEl.replaceChildren(flapNumber(low, 100, token));
     if (isRange) {
       flapsEl.append(el('span', 'flaps__word', 'to'), flapNumber(high, 300, token));
     }
-    flapsEl.append(el('span', 'flaps__word', !isRange && low === 1 ? unit : `${unit}s`));
+    flapsEl.append(el('span', 'flaps__word', high === 1 ? 'year' : 'years'));
     flapsEl.classList.toggle('flaps--range', isRange);
     flapsEl.hidden = false;
   }
@@ -167,8 +167,7 @@
     return years < 15 ? 'Mid-life aircraft' : 'Veteran aircraft';
   }
 
-  function renderPlane(leg) {
-    const { plane } = leg;
+  function renderPlane(plane, unknownAge) {
     const longDate = { year: 'numeric', month: 'short', day: 'numeric' };
     setDetails([
       ['Aircraft', plane.type],
@@ -179,24 +178,16 @@
       ['Registration', plane.registration],
     ]);
 
-    if (!plane.age) {
+    if (plane.age === null) {
       resultHeading.textContent = 'Age unknown';
-      ageNote.textContent = `${plane.registration} is assigned to this flight, but we couldn’t find the year it was built.`;
+      ageNote.textContent = unknownAge;
       return ageNote.textContent;
     }
 
-    const { years, months } = plane.age;
-    const exact =
-      months === null
-        ? plural(years, 'year')
-        : [years && plural(years, 'year'), months && plural(months, 'month')]
-            .filter(Boolean)
-            .join(', ') || 'Less than a month';
-    resultHeading.textContent = conditionForAge(years);
-    if (years === 0 && months !== null) renderFlaps(months, months, 'month');
-    else renderFlaps(years, years, 'year');
-    ageNote.textContent = months === null ? '' : `${exact} old on the day of the flight`;
-    return `Aircraft age: ${exact}. ${conditionForAge(years)}.`;
+    resultHeading.textContent = conditionForAge(plane.age);
+    renderFlaps(plane.age, plane.age);
+    ageNote.textContent = plane.age === 0 ? 'Less than a year old' : '';
+    return `Aircraft age: ${plural(plane.age, 'year')}. ${conditionForAge(plane.age)}.`;
   }
 
   function periodText(months) {
@@ -395,7 +386,7 @@
     if (estimate.likelyModels) return renderModelEstimate(leg, waiting);
 
     resultHeading.textContent = 'Likely aircraft age';
-    renderFlaps(estimate.low, estimate.high, 'year');
+    renderFlaps(estimate.low, estimate.high);
     // At 0% or 100% the age range already says this.
     const share = estimate.underTenPercent;
     const underTen =
@@ -415,19 +406,45 @@
     return `Likely aircraft age: ${rangeText(estimate)}. ${underTen && `${underTen}. `}${waiting} ${warning}`.trim();
   }
 
-  function renderLeg(leg, trip) {
+  function clearResult() {
     animationToken++;
     flapsEl.hidden = true;
     optionsEl.hidden = true;
     historyCard.hidden = true;
     recentCard.hidden = true;
-    renderTrip(leg, trip);
+  }
 
-    const summary = leg.plane ? renderPlane(leg) : renderEstimate(leg, trip);
+  function announce(summary) {
     resultStatus.textContent = '';
     requestAnimationFrame(() => {
       resultStatus.textContent = summary;
     });
+  }
+
+  function renderLeg(leg, trip) {
+    clearResult();
+    renderTrip(leg, trip);
+    if (!leg.plane) return announce(renderEstimate(leg, trip));
+    const { registration } = leg.plane;
+    announce(
+      renderPlane(
+        leg.plane,
+        `${registration} is assigned to this flight, but we couldn’t find the year it was built.`,
+      ),
+    );
+  }
+
+  function renderTailNumber({ tailNumber, plane }) {
+    clearResult();
+    legsEl.hidden = true;
+    $id('tripRoute').hidden = true;
+    $id('tripWhen').textContent = `Tail number ${tailNumber}`;
+    // The heading already shows the tail number.
+    const summary = renderPlane(
+      { ...plane, registration: null },
+      'We found this plane, but not the year it was built.',
+    );
+    announce(summary);
   }
 
   function renderLegButtons(trip) {
@@ -451,8 +468,8 @@
     setError('');
     const flightNumber = flightInput.value.trim();
     const date = dateInput.value;
-    if (!flightNumber || !date) {
-      setError('Enter a flight number and a date.');
+    if (!flightNumber) {
+      setError('Enter a flight or tail number.');
       return;
     }
 
@@ -471,8 +488,12 @@
         return;
       }
 
-      renderLegButtons(data);
-      renderLeg(data.legs[0], data);
+      if (data.tailNumber) {
+        renderTailNumber(data);
+      } else {
+        renderLegButtons(data);
+        renderLeg(data.legs[0], data);
+      }
       viewSearch.hidden = true;
       viewResult.hidden = false;
       window.scrollTo(0, 0);

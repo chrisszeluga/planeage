@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "refresh": "node scripts/refresh.js",
+    "load:registers": "node scripts/load-registers.js",
     "start": "node server.js",
     "test": "node --test",
     "deploy:gcp": "cloud/deploy.sh"

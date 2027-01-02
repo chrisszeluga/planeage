@@ -2,9 +2,9 @@
 
 PlaneAge can run locally with files in `./data`, or in Google Cloud using:
 
-- **Cloud Storage**: stores the FAA plane list and flight history
+- **Cloud Storage**: stores the plane lists and flight history
 - **Cloud Run (web service)**: runs `server.js`
-- **Cloud Run (job)**: runs `scripts/refresh.js` to refresh the government data in Cloud Storage
+- **Cloud Run (job)**: runs `scripts/refresh.js` to refresh the data in Cloud Storage
 - **Cloud Scheduler**: triggers the Cloud Run job on a schedule
 
 ## Data layout in Cloud Storage
@@ -12,9 +12,16 @@ PlaneAge can run locally with files in `./data`, or in Google Cloud using:
 The refresh job replaces these files on each run:
 
 - `gs://$GCS_BUCKET/planes.csv`: the number, build year and model of every US plane
+- `gs://$GCS_BUCKET/planes-world.csv`: the registration, build year and model of planes worldwide
 - `gs://$GCS_BUCKET/history/<airline>.json`: past flights by route, one file per airline
 
-The web service loads the plane list when it starts and reads each airline's history when it's first needed. It keeps both in memory for six hours.
+`planes-registers.csv` holds the Irish, Indian, Norwegian and Swedish registers. The job leaves it alone. To load it once from your computer:
+
+```bash
+GCS_BUCKET=your-bucket npm run load:registers
+```
+
+The web service loads the plane lists when it starts and reads each airline's history when it's first needed. It keeps both in memory for six hours.
 
 ## Environment variables
 
@@ -30,7 +37,7 @@ The web service loads the plane list when it starts and reads each airline's his
 - `FAA_DATA_DIR=/tmp/planeage-data` (Cloud Run containers should write under `/tmp`)
 - `GCS_BUCKET=your-bucket`
 
-The FAA registry changes weekly. Flight records come out monthly, about two months late. The weekly run picks up each new month. If a source fails, the run exits with an error and the last good data stays in place.
+The FAA registry and the worldwide plane list change weekly. Flight records come out monthly, about two months late. The weekly run picks up each new month. If a source fails, the run exits with an error and the last good data stays in place.
 
 Run the job once before the first deploy of the web service, so its data exists:
 

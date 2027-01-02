@@ -7,7 +7,7 @@ data/master.old
 data/acftref.csv
 data/acftref.old
 data/temp.zip
-data/planes.csv
+data/planes*.csv
 .DS_Store
 npm-debug.log*
 *-debug.log*

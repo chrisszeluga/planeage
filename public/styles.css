@@ -592,6 +592,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-top: 1px solid rgba(0, 0, 0, 0.04);
 }
 
+.footer p {
+  max-width: 560px;
+  margin: 0 auto 6px;
+  line-height: 1.5;
+}
+
+.footer a {
+  color: inherit;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

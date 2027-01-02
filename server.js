@@ -11,9 +11,9 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const helmet = require('helmet');
 const config = require('./lib/config');
-const { parseFlightNumber } = require('./lib/flight-number');
-const { lookupFlight } = require('./lib/lookup');
-const { readPlanes } = require('./lib/storage');
+const { lookupFlight, lookupPlane } = require('./lib/lookup');
+const { readLists } = require('./lib/registry');
+const { parseSearch } = require('./lib/search');
 
 const app = express();
 
@@ -23,17 +23,19 @@ const MESSAGES = {
   notFound: 'Not found.',
   unavailable: 'Flight details are unavailable right now. Please try again in a few minutes.',
   noFlight: 'We couldn’t find that flight on that date. Check the number, or try a nearby date.',
+  noPlane: 'We couldn’t find a plane with that tail number. Check it, or try your flight number.',
 };
 
-// One for each problem parseFlightNumber can return, plus the date.
+// One for each problem parseSearch can return, plus the date.
 const INVALID_MESSAGES = {
   noAirline: 'Add the airline before the number, like AA1234 for American.',
   noNumber: 'Add the flight number after the airline, like AA1234.',
   tooLong: 'That number is too long. Use the airline code and up to 4 digits, like AA1234.',
   unknownAirline:
     'We don’t recognize that airline name. Use its 2-character code, like AA1234 for American.',
-  format: 'Use the airline code and up to 4 digits, like AA1234. It’s in your booking email.',
-  date: 'Choose a valid date.',
+  format:
+    'Enter a flight number like AA1234 or a tail number like N8772M. Your flight number is in your booking email.',
+  date: 'Choose the date of your flight.',
 };
 const MAX_LOGGED_LENGTH = 40;
 
@@ -52,7 +54,7 @@ const DEMO_FLIGHT = {
         registration: 'TT-111',
         type: 'Incom Corporation T-65B X-wing Starfighter',
         year: 2015,
-        age: { years: 10, months: null },
+        age: 10,
         firstFlight: null,
         delivered: null,
         seats: 1,
@@ -236,10 +238,17 @@ function isRealDate(value) {
 
 // One line per lookup, to show what people type and how it turned out. Google
 // Cloud deletes these after 30 days. The length limit keeps each line small.
-function logLookup({ typed, date, flightNumber = null, result }) {
+function logLookup({ typed, date, flightNumber = null, tailNumber = null, result }) {
   const cut = (value) => (typeof value === 'string' ? value.slice(0, MAX_LOGGED_LENGTH) : null);
   console.log(
-    JSON.stringify({ message: 'Lookup', typed: cut(typed), flightNumber, date: cut(date), result }),
+    JSON.stringify({
+      message: 'Lookup',
+      typed: cut(typed),
+      flightNumber,
+      tailNumber,
+      date: cut(date),
+      result,
+    }),
   );
 }
 
@@ -249,12 +258,28 @@ function resultType(legs) {
   return legs.some((leg) => leg.estimate) ? 'estimate' : 'no estimate';
 }
 
+// A tail number names the plane, so the date isn't needed. The age is as of today.
+async function answerTailNumber(tailNumber) {
+  const plane = await lookupPlane(tailNumber, new Date().toISOString().slice(0, 10));
+  if (!plane) return { result: 'no plane', body: { ok: false, message: MESSAGES.noPlane } };
+  return { result: 'plane', body: { ok: true, tailNumber, plane } };
+}
+
+async function answerFlight(flightNumber, date) {
+  const legs = await lookupFlight(flightNumber, date);
+  const result = resultType(legs);
+  if (legs.length === 0) return { result, body: { ok: false, message: MESSAGES.noFlight } };
+  return { result, body: { ok: true, flightNumber, date, legs } };
+}
+
 app.post('/check-flight', checkFlightLimiter, requireJson, async (req, res) => {
   const { flightNumber: typed, date } = req.body || {};
-  const { flightNumber, problem } = parseFlightNumber(typeof typed === 'string' ? typed : '');
-  const invalid = problem || (isRealDate(date) ? null : 'date');
+  const search = parseSearch(typeof typed === 'string' ? typed : '');
+  const { flightNumber, tailNumber } = search;
+  const invalid = search.problem || (tailNumber || isRealDate(date) ? null : 'date');
+  const lookup = { typed, date, flightNumber, tailNumber };
   if (invalid) {
-    logLookup({ typed, date, flightNumber, result: `invalid: ${invalid}` });
+    logLookup({ ...lookup, result: `invalid: ${invalid}` });
     return res.status(400).json({ ok: false, message: INVALID_MESSAGES[invalid] });
   }
 
@@ -267,12 +292,13 @@ app.post('/check-flight', checkFlightLimiter, requireJson, async (req, res) => {
   }
 
   try {
-    const legs = await lookupFlight(flightNumber, date);
-    logLookup({ typed, date, flightNumber, result: resultType(legs) });
-    if (legs.length === 0) return res.json({ ok: false, message: MESSAGES.noFlight });
-    return res.json({ ok: true, flightNumber, date, legs });
+    const { result, body } = tailNumber
+      ? await answerTailNumber(tailNumber)
+      : await answerFlight(flightNumber, date);
+    logLookup({ ...lookup, result });
+    return res.json(body);
   } catch (err) {
-    logLookup({ typed, date, flightNumber, result: 'failed' });
+    logLookup({ ...lookup, result: 'failed' });
     console.error('Lookup failed:', err);
     return res.json({ ok: false, message: MESSAGES.unavailable });
   }
@@ -316,7 +342,7 @@ if (require.main === module) {
     console.log(`PlaneAge listening on http://localhost:${config.port}`);
   });
   // Loading the plane list now keeps the first lookup fast.
-  readPlanes().catch((err) => console.error('Could not load the FAA plane list:', err));
+  readLists().catch((err) => console.error('Could not load the plane lists:', err));
 }
 
 module.exports = { app, isRealDate };

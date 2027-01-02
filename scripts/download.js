@@ -42,4 +42,11 @@ async function downloadToFile(url, filePath, redirectsLeft = MAX_REDIRECTS) {
   }
 }
 
-module.exports = { downloadToFile, DownloadError };
+// For files small enough to hold in memory.
+async function download(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new DownloadError(url, response.status);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+module.exports = { download, downloadToFile, DownloadError };

@@ -67,7 +67,7 @@
         <form class="card" id="form">
           <div class="row">
             <div class="field">
-              <label class="label" for="flightNumber">Flight number</label>
+              <label class="label" for="flightNumber">Flight or tail number</label>
               <input
                 class="input"
                 id="flightNumber"
@@ -84,7 +84,7 @@
 
             <div class="field">
               <label class="label" for="date">Date</label>
-              <input class="input" id="date" name="date" type="date" required />
+              <input class="input" id="date" name="date" type="date" />
             </div>
           </div>
 
@@ -157,7 +157,17 @@
       </section>
     </main>
 
-    <footer class="footer">For reference only. Not for operational use.</footer>
+    <footer class="footer">
+      <p>For reference only. Not for operational use.</p>
+      <p>
+        Flight data from <a href="https://aerodatabox.com/">AeroDataBox</a>. Plane data from the FAA, the
+        <a href="https://data.norge.no/en/datasets/e30322e6-edef-3fe7-bbc6-8a917046d8eb">Norwegian</a>,
+        Irish and
+        <a href="https://github.com/civictechsweden/oppna-luftfartygsregistret">Swedish</a> registers,
+        <a href="https://github.com/Nik-code/vtaircrafts">VT Aircrafts</a> and
+        <a href="https://github.com/vradarserver/standing-data">Virtual Radar Server</a>.
+      </p>
+    </footer>
 
     <script src="/app.js?v=__ASSET_VERSION__"></script>
   </body>

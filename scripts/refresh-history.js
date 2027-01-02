@@ -9,7 +9,7 @@ const AdmZip = require('adm-zip');
 const config = require('../lib/config');
 const { splitCsvLine } = require('../lib/csv');
 const { save } = require('../lib/storage');
-const { findAircraft, toNNumber } = require('../lib/registry');
+const { findAircraft } = require('../lib/registry');
 const { downloadToFile, DownloadError } = require('./download');
 
 const MONTHS_TO_LOAD = 3;
@@ -161,16 +161,12 @@ async function lookUpPlanes(airlines) {
   for (const { routes } of airlines.values()) {
     for (const flown of routes.values()) for (const tail of flown.keys()) tails.add(tail);
   }
-  const records = await findAircraft([...tails].map(toNNumber).filter(Boolean));
-  const planes = new Map();
-  for (const tail of tails) {
-    const record = records.get(toNNumber(tail));
-    if (record) planes.set(tail, record);
-  }
-
+  const planes = await findAircraft([...tails]);
   const known = [...planes.values()].filter((plane) => plane.year).length;
-  console.log(`Matched ${known} of ${tails.size} planes to an FAA build year.`);
-  if (known / tails.size < MIN_KNOWN_SHARE) throw new Error('Too few planes matched the FAA file');
+  console.log(`Matched ${known} of ${tails.size} planes to a build year.`);
+  if (known / tails.size < MIN_KNOWN_SHARE) {
+    throw new Error('Too few planes matched the plane lists');
+  }
   return planes;
 }
 
